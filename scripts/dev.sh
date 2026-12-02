@@ -3,6 +3,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Keep dev tokens and config out of ~/.config/inlet so local runs never
+# overwrite production credentials.
+export INLET_CONFIG_DIR="$PWD/.dev"
+
 PIDFILE=.demo.pids
 
 start() {
@@ -34,7 +38,7 @@ start() {
   echo "admin:     ./inlet admin invite create"
   echo "demo app:  http://127.0.0.1:8000"
   echo "logs:      ./inletd.log  ./demo-server.log"
-  echo "client:    ./inlet http 8000"
+  echo "client:    INLET_CONFIG_DIR=.dev ./inlet http 8000"
   echo "teardown:  make dev-stop  (or scripts/dev.sh stop)"
 }
 

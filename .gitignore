@@ -11,4 +11,5 @@
 *.db-shm
 .demo.pids
 /data/
+/.dev/
 scripts/demo/demo.typescript

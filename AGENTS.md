@@ -25,7 +25,9 @@ The client forwards each request to `http://127.0.0.1:<port>`.
   `cmd/inlet`. Reads `~/.config/inlet/admin.json`, never the client config.
 - `internal/server/` — `Hub` (control + response routing), public path proxy, signup endpoint.
 - `internal/server/web/` — embedded landing/docs pages and their shared stylesheet.
-- `internal/config/` — JSON persistence in `~/.config/inlet/`; server and client share the dir.
+- `internal/config/` — JSON persistence in `~/.config/inlet/` (override with
+  `INLET_CONFIG_DIR`; `make dev` / `make run-*` use `./.dev`); server and client
+  share the dir.
 - `internal/store/` — SQLite token/invite store, hashed secrets, stale cleanup.
 - `scripts/demo-server` — test target, not part of release builds.
 

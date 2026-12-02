@@ -248,6 +248,10 @@ URL has no path, the client appends `/_inlet/control` automatically.
 `inlet config set-server https://tunnel.example.com` is also accepted and saved
 as `wss://tunnel.example.com`.
 
+Both client and server config live in `~/.config/inlet/`. Set `INLET_CONFIG_DIR`
+to use a different directory; `make dev` and `make run-client`/`make run-server`
+point it at `./.dev` so local runs never overwrite production credentials.
+
 ## Server
 
 ```bash

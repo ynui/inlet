@@ -1,5 +1,6 @@
 BINARY_SERVER=inletd
 BINARY_CLIENT=inlet
+DEV_CONFIG_DIR ?= $(CURDIR)/.dev
 
 VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)
@@ -22,10 +23,10 @@ build-all:
 	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w $(LDFLAGS)" -o dist/$(BINARY_CLIENT)-darwin-arm64 ./cmd/inlet
 
 run-server:
-	go run ./cmd/inletd
+	INLET_CONFIG_DIR=$(DEV_CONFIG_DIR) go run ./cmd/inletd
 
 run-client:
-	go run ./cmd/inlet http 3000
+	INLET_CONFIG_DIR=$(DEV_CONFIG_DIR) go run ./cmd/inlet http 3000
 
 run-demo-server:
 	go run ./scripts/demo-server

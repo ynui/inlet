@@ -11,6 +11,9 @@ import (
 var inletBin string
 
 func TestMain(m *testing.M) {
+	os.Unsetenv("INLET_CONFIG_DIR") // tests pin HOME; keep it authoritative
+	// Tests have no real terminal; pin the size so clipping never kicks in.
+	termSize = func() (int, int) { return 0, 0 }
 	d, err := os.MkdirTemp("", "inlet-bin-*")
 	if err != nil {
 		panic(err)

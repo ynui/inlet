@@ -25,17 +25,39 @@ func timeNow() string { return time.Now().Format("15:04:05") }
 const (
 	requestRows = 10
 	pathWidth   = 40
-	// paneLines is the redrawn region: stats line, a gap, then the rows.
+	// paneLines is the tallest the redrawn pane gets: stats line, a gap, then
+	// the rows. Short terminals use fewer rows (see requestView).
 	paneLines = requestRows + 2
 )
 
 var version = "dev"
 var commit = "unknown"
 
+// lastTermW/H remember the geometry of the last frame so a resize can trigger
+// one full repaint without clearing the screen on every tick.
+var lastTermW, lastTermH int
+
+// paneStart is the row the request pane begins on, set by the header because
+// wrapped header lines push it down.
+var paneStart = 7
+
 // printHeader paints the static header with absolute cursor positions so a
 // reconnect can redraw it in place instead of stacking a second copy.
 func printHeader(pub string, port, inspectPort int, up time.Duration) {
 	printConnectionHeader(pub, port, inspectPort, up, "online", "", "")
+}
+
+// label renders a dim row label aligned to the shared value column. Narrow
+// terminals collapse the gap so the value (and its "up" suffix) still fit.
+func label(name string, width int) string {
+	pad := 30 - len(name)
+	if width > 0 && width < 60 {
+		pad = 2
+	}
+	if pad < 2 {
+		pad = 2
+	}
+	return "  \033[90m" + name + "\033[0m" + strings.Repeat(" ", pad)
 }
 
 func printConnectionHeader(pub string, port, inspectPort int, up time.Duration, status, detail, notice string) {
@@ -52,44 +74,80 @@ func printConnectionHeader(pub string, port, inspectPort int, up time.Duration, 
 			detail = string(runes[:67]) + "..."
 		}
 	}
-	fmt.Printf("\033[2;1H\033[2K  \033[1;36minlet\033[0m")
-	slot := notice
-	if runes := []rune(slot); len(runes) > 44 {
-		slot = string(runes[:41]) + "..."
+	width, height := termSize()
+	// A resize can leave wrapped fragments anywhere below, so repaint from the
+	// top when the geometry changes (not every frame: that flickers).
+	if width != lastTermW || height != lastTermH {
+		fmt.Print("\033[H\033[J")
+		lastTermW, lastTermH = width, height
 	}
-	if slot != "" {
-		fmt.Printf("\033[2;33H\033[90m%s\033[0m", slot)
+	title := "  \033[1;36minlet\033[0m"
+	if slot := notice; slot != "" {
+		if runes := []rune(slot); len(runes) > 44 {
+			slot = string(runes[:41]) + "..."
+		}
+		// Column 33 only exists on a wide enough terminal; skip rather than wrap.
+		if width == 0 || width > 33+len([]rune(slot)) {
+			title += strings.Repeat(" ", 26) + "\033[90m" + slot + "\033[0m"
+		}
 	}
-	fmt.Printf("\033[3;1H\033[2K  \033[90mSession Status\033[0m                %s%s", statusColor, status)
+	statusLine := label("Session Status", width) + statusColor + status
 	if detail != "" {
-		fmt.Printf(": %s", detail)
+		statusLine += ": " + detail
 	}
-	fmt.Print("\033[0m")
+	statusLine += "\033[0m"
 	if status == "online" {
-		fmt.Printf("   \033[90mup %s\033[0m", humanDuration(up))
+		statusLine += "   \033[90mup " + humanDuration(up) + "\033[0m"
 	}
-	fmt.Printf("\033[4;1H\033[2K  \033[90mForwarding\033[0m                    \033[1m%s\033[0m \033[36m➜\033[0m http://127.0.0.1:%d", pub, port)
-	fmt.Printf("\033[5;1H\033[2K  \033[90mWeb Interface\033[0m                 http://127.0.0.1:%d", inspectPort)
-	fmt.Print("\033[6;1H\033[2K")
-	fmt.Print("\033[7;1H")
+	forwarding := label("Forwarding", width) + fmt.Sprintf("\033[1m%s\033[0m \033[36m➜\033[0m http://127.0.0.1:%d", pub, port)
+	webUI := label("Web Interface", width) + fmt.Sprintf("http://127.0.0.1:%d", inspectPort)
+	// Wrap instead of cutting: a URL that does not fit gets its own rows and
+	// the pane moves down to match.
+	row := 2
+	for _, line := range []string{title, statusLine, forwarding, webUI} {
+		for _, part := range wrapANSI(line, width) {
+			fmt.Printf("\033[%d;1H\033[2K%s", row, part)
+			row++
+		}
+	}
+	fmt.Printf("\033[%d;1H\033[2K", row)
+	paneStart = row + 1
+	fmt.Printf("\033[%d;1H", paneStart)
 }
 
-// requestView renders paneLines lines, cursor left on the line below the pane.
+// requestView renders the stats line and up to requestRows events, cursor left
+// on the line below the pane. Rows shrink to fit short terminals so the pane
+// never scrolls the header off its absolute rows.
 func requestView(evs []client.Event, s2, s3, s4, s5, total int64, first bool) string {
 	var b strings.Builder
+	width, height := termSize()
+	// Leave the last column free: writing it arms the terminal's wrap-pending
+	// state, and the newline after each row would then scroll the pane.
+	if width > 1 {
+		width--
+	}
+	rows := requestRows
+	if height > 0 && rows > height-paneStart-2 {
+		rows = height - paneStart - 2
+	}
+	if rows < 0 {
+		rows = 0
+	}
 	if !first {
-		fmt.Fprintf(&b, "\033[7;1H\033[J")
+		fmt.Fprintf(&b, "\033[%d;1H\033[J", paneStart)
 	}
 	b.WriteString("\033[2K")
-	fmt.Fprintf(&b, "  \033[90mRequests\033[0m   \033[90mtotal %d\033[0m   \033[32m2xx %d\033[0m   \033[36m3xx %d\033[0m   \033[33m4xx %d\033[0m   \033[31m5xx %d\033[0m\n", total, s2, s3, s4, s5)
+	stats := fmt.Sprintf("  \033[90mRequests\033[0m   \033[90mtotal %d\033[0m   \033[32m2xx %d\033[0m   \033[36m3xx %d\033[0m   \033[33m4xx %d\033[0m   \033[31m5xx %d\033[0m", total, s2, s3, s4, s5)
+	b.WriteString(clip(stats, width))
+	b.WriteString("\n")
 	b.WriteString("\033[2K\n")
-	if len(evs) > requestRows {
-		evs = evs[:requestRows]
+	if len(evs) > rows {
+		evs = evs[:rows]
 	}
-	for r := 0; r < requestRows; r++ {
+	for r := 0; r < rows; r++ {
 		b.WriteString("\033[2K")
 		if r < len(evs) {
-			b.WriteString(eventLine(evs[r]))
+			b.WriteString(clip(eventLine(evs[r]), width))
 		}
 		b.WriteString("\n")
 	}
